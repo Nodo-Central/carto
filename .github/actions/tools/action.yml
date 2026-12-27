@@ -27,7 +27,8 @@ runs:
           sudo rm -rf "$debs/partial" "$debs/lock"
           sudo chown -R "$USER" "$debs"
         fi
-        sudo apt-get install -yq --no-install-recommends "$debs"/*.deb
+        # Con dpkg y no con apt, que preferiría volver a descargar los mismos paquetes del repositorio.
+        sudo dpkg -i "$debs"/*.deb
 
     # doctor comprueba el SHA-256 de Planetiler, también cuando sale de la caché.
     - name: Preparar Planetiler y probar
