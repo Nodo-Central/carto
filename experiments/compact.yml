@@ -1,0 +1,32 @@
+# Compacto: cuánto se puede ahorrar y qué se pierde a cambio.
+name: compact
+title: Compacto
+description: Simplificación y filtros agresivos en todos los zooms, sólo atributos relevantes.
+min_zoom: 0
+max_zoom: 15
+
+defaults:
+  buffer_px: 4
+  min_size_px: {0: 4, 13: 2, 15: 1}
+  simplify:
+    method: visvalingam_weighted
+    tolerance_px: {0: 2, 12: 1.5, 14: 1, 15: 0.5}
+  tags:
+    mode: relevant
+    min_zoom: 15
+  exclude:
+    attributes: ["osm_type", "wikidata", "old_name", "name:*", "website", "phone", "source", "source:*"]
+
+layers:
+  roads:
+    min_size_px: {0: 2, 13: 1, 15: 0}
+    simplify:
+      method: douglas_peucker
+      tolerance_px: {0: 1, 13: 0.5, 15: 0.25}
+    kind_min_zoom: {path: 14, service: 14, inactive: 15}
+  buildings:
+    min_zoom: 15
+    exclude:
+      kinds: [address]
+  landuse:
+    kind_min_zoom: {grass: 14}

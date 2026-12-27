@@ -1,0 +1,5 @@
+{
+  "provider": "Geofabrik",
+  "dataset": "mexico",
+  "url": "https://download.geofabrik.de/north-america/mexico/mexico-latest.osm.pbf"
+}

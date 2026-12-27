@@ -1,0 +1,15 @@
+# Fidelidad máxima: lo único que separa la tesela de OSM es la rejilla MVT.
+name: fidelity
+title: Fidelidad máxima
+description: Sin simplificación ni filtro por tamaño, con todas las etiquetas OSM.
+min_zoom: 0
+max_zoom: 15
+
+defaults:
+  buffer_px: 4
+  min_size_px: 0
+  simplify:
+    method: none
+  tags:
+    mode: all          # todas las etiquetas OSM, no sólo las que el esquema considera relevantes
+    min_zoom: 0

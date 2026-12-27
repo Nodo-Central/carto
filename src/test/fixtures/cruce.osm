@@ -1,0 +1,42 @@
+<?xml version="1.0"?>
+<osm version="0.6" generator="tiler">
+  <node id="1" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3500000" lat="20.6700000"></node>
+  <node id="2" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3495000" lat="20.6700000"></node>
+  <node id="3" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3490000" lat="20.6700000"></node>
+  <node id="4" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3485000" lat="20.6700300"></node>
+  <node id="5" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3480000" lat="20.6702000"></node>
+  <node id="6" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3475000" lat="20.6705000"></node>
+  <node id="7" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3490000" lat="20.6695000"></node>
+  <node id="10" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3492000" lat="20.6702000"><tag k="highway" v="bus_stop"/><tag k="name" v="Parada"/><tag k="public_transport" v="platform"/><tag k="bus" v="yes"/></node>
+  <node id="11" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3493000" lat="20.6703000"><tag k="public_transport" v="stop_position"/><tag k="bus" v="yes"/></node>
+  <node id="12" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3494000" lat="20.6704000"><tag k="railway" v="tram_stop"/><tag k="name" v="Tren"/></node>
+  <node id="13" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3496000" lat="20.6704000"><tag k="highway" v="crossing"/><tag k="crossing" v="marked"/><tag k="kerb" v="lowered"/><tag k="tactile_paving" v="yes"/></node>
+  <node id="14" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3497000" lat="20.6705000"><tag k="amenity" v="shelter"/><tag k="shelter_type" v="public_transport"/></node>
+  <node id="15" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3498000" lat="20.6706000"><tag k="amenity" v="pharmacy"/><tag k="name" v="Farmacia"/><tag k="wheelchair" v="yes"/></node>
+  <node id="20" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3489000" lat="20.6710000"></node>
+  <node id="21" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3488000" lat="20.6710000"></node>
+  <node id="22" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3488000" lat="20.6711000"></node>
+  <node id="23" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3489000" lat="20.6711000"></node>
+  <node id="30" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3486000" lat="20.6710000"></node>
+  <node id="31" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3484000" lat="20.6710000"></node>
+  <node id="32" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3484000" lat="20.6710200"></node>
+  <node id="33" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3486000" lat="20.6710200"></node>
+  <node id="40" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3560000" lat="20.6850000"></node>
+  <node id="41" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3555000" lat="20.6700000"></node>
+  <node id="42" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3557000" lat="20.6650000"></node>
+  <node id="43" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3560000" lat="20.6550000"></node>
+  <node id="50" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3585000" lat="20.6695000"></node>
+  <node id="51" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3580000" lat="20.6695000"></node>
+  <node id="52" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3580000" lat="20.6700000"></node>
+  <node id="53" version="1" timestamp="2026-01-01T00:00:00Z" lon="-103.3585000" lat="20.6700000"></node>
+  <way id="100" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><tag k="highway" v="residential"/><tag k="name" v="Calle Uno"/><tag k="oneway" v="-1"/><tag k="wheelchair" v="limited"/><tag k="sidewalk" v="both"/></way>
+  <way id="101" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="4"/><nd ref="5"/><nd ref="6"/><tag k="highway" v="residential"/><tag k="name" v="Calle Uno"/><tag k="oneway" v="-1"/><tag k="wheelchair" v="limited"/><tag k="sidewalk" v="both"/></way>
+  <way id="102" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="7"/><nd ref="3"/><tag k="highway" v="footway"/></way>
+  <way id="103" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="20"/><nd ref="21"/><nd ref="22"/><nd ref="23"/><nd ref="20"/><tag k="building" v="train_station"/><tag k="name" v="Estación"/></way>
+  <way id="104" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="30"/><nd ref="31"/><nd ref="32"/><nd ref="33"/><nd ref="30"/><tag k="public_transport" v="platform"/><tag k="bus" v="yes"/><tag k="wheelchair" v="yes"/></way>
+  <way id="105" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="1"/><nd ref="7"/><tag k="railway" v="light_rail"/><tag k="gauge" v="1435"/><tag k="electrified" v="contact_line"/></way>
+  <way id="106" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="20"/><nd ref="23"/><tag k="highway" v="bus_stop"/></way>
+  <way id="110" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="40"/><nd ref="41"/><nd ref="42"/><tag k="natural" v="coastline"/></way>
+  <way id="111" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="42"/><nd ref="43"/><tag k="natural" v="coastline"/></way>
+  <way id="112" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="50"/><nd ref="51"/><nd ref="52"/><nd ref="53"/><nd ref="50"/><tag k="natural" v="coastline"/></way>
+</osm>

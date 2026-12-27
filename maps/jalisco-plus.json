@@ -1,0 +1,9 @@
+{
+  "map_id": "jalisco-plus",
+  "title": "Jalisco Plus",
+  "description": "Jalisco, el municipio de Bahía de Banderas y 15 km de mar.",
+  "source": "mexico",
+  "region": "jalisco-plus",
+  "profile": "fidelity",
+  "checks": { "min_mib": 80, "max_mib": 200, "min_roads": 300000, "max_road_deviation_m": 0.25, "coastline": true }
+}

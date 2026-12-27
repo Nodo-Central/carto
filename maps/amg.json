@@ -1,0 +1,9 @@
+{
+  "map_id": "amg",
+  "title": "Área Metropolitana de Guadalajara",
+  "description": "Guadalajara, Zapopan, San Pedro Tlaquepaque, Tonalá, Tlajomulco de Zúñiga, El Salto, Juanacatlán, Ixtlahuacán de los Membrillos y Zapotlanejo.",
+  "source": "mexico",
+  "region": "amg",
+  "profile": "fidelity",
+  "checks": { "min_mib": 20, "max_mib": 80, "min_roads": 100000, "max_road_deviation_m": 0.25, "coastline": false }
+}

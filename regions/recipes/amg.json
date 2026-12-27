@@ -1,0 +1,15 @@
+{
+  "title": "Área Metropolitana de Guadalajara: nueve municipios",
+  "relations": {
+    "El Salto": 5605772,
+    "Guadalajara": 5605820,
+    "Ixtlahuacán de los Membrillos": 5605899,
+    "Juanacatlán": 5605943,
+    "San Pedro Tlaquepaque": 5606276,
+    "Tlajomulco de Zúñiga": 5606517,
+    "Tonalá": 5606543,
+    "Zapopan": 5606660,
+    "Zapotlanejo": 5606664
+  },
+  "sea_km": 0
+}

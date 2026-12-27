@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Comparador de PMTiles</title>
+    <link rel="stylesheet" href="/vendor/maplibre-gl/dist/maplibre-gl.css">
+    <link rel="stylesheet" href="/app.css">
+    <script type="importmap">
+    {
+        "imports": {
+            "maplibre-gl": "/vendor/maplibre-gl/dist/maplibre-gl.mjs",
+            "pmtiles": "/vendor/pmtiles/dist/esm/index.js",
+            "fflate": "/vendor/fflate/esm/browser.js",
+            "pbf": "/vendor/pbf/index.js",
+            "@mapbox/vector-tile": "/vendor/@mapbox/vector-tile/index.js",
+            "@mapbox/point-geometry": "/vendor/@mapbox/point-geometry/index.js"
+        }
+    }
+    </script>
+</head>
+<body>
+    <header>
+        <label>Región <select id="region"></select></label>
+        <fieldset id="style">
+            <legend>Vista</legend>
+            <label><input type="radio" name="style" value="map" checked> Mapa</label>
+            <label><input type="radio" name="style" value="lines"> Geometría</label>
+        </fieldset>
+        <label><input type="checkbox" id="vertices"> Vértices</label>
+        <label><input type="checkbox" id="dual" checked> Dos mapas</label>
+        <button id="draw" type="button" aria-pressed="false">Probar ajuste a calles</button>
+        <output id="position"></output>
+    </header>
+    <main>
+        <section class="pane" id="left"><div class="bar"><select aria-label="Archivo de la izquierda"></select><span class="size"></span></div><div class="map"></div></section>
+        <section class="pane" id="right"><div class="bar"><select aria-label="Archivo de la derecha"></select><span class="size"></span></div><div class="map"></div></section>
+        <aside>
+            <section id="inspector" aria-live="polite"><h2>Inspección</h2><p>Haz clic en cualquier elemento para comparar su geometría y sus atributos en ambos archivos.</p></section>
+            <section id="snap" hidden></section>
+            <section id="report"></section>
+        </aside>
+    </main>
+    <script type="module" src="/app.js"></script>
+</body>
+</html>

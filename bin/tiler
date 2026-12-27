@@ -1,0 +1,247 @@
+#!/usr/bin/env bash
+# Pipeline local de PMTiles. `bin/tiler help` lista las órdenes.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+source "$ROOT/versions.env"
+DATA=${TILER_DATA:-$ROOT/data}
+JAR=$ROOT/lib/planetiler-$PLANETILER_VERSION.jar
+CLASSES=$ROOT/build/classes
+THREADS=${TILER_THREADS:-$(nproc)}
+HEAP=${TILER_HEAP:-2g}
+REPOSITORY=${GITHUB_REPOSITORY:-$CARTO_REPOSITORY}
+VERSION=; CHANNEL=experimental; MAPS=
+
+die() { echo "Error: $*" >&2; exit 2; }
+
+source "$ROOT/bin/release.sh"
+
+usage() {
+  cat <<'TXT'
+Uso: bin/tiler ORDEN [opciones]
+
+Preparación
+  setup [--no-viewer]           descarga Planetiler y las dependencias del visualizador
+  doctor                        comprueba versiones y herramientas
+  test                          compila, corre las pruebas y revisa maps/
+  download  [FUENTE]            descarga el PBF más reciente de sources/ (mexico) si hace falta
+  import    ARCHIVO.osm.pbf     registra un PBF local como fuente (lo ordena si hace falta)
+
+Versiones de los mapas de maps/
+  release   [--maps a,b] [--channel stable|experimental] [--source PBF] [--version V]
+                                descarga, genera, mide, valida y empaqueta en dist/VERSIÓN
+  validate  dist/VERSIÓN        comprueba sumas y manifiestos
+  publish   dist/VERSIÓN        crea la release en GitHub (requiere gh con sesión)
+  version                       muestra la siguiente versión libre
+
+Experimentos
+  clip      REGIÓN [PBF]        recorta la fuente; reutiliza el recorte si nada cambió
+  build     REGIÓN [PBF] [--only a,b] [--reuse]     genera un PMTiles por perfil
+  evaluate  REGIÓN [PBF] [--only a,b]               compara los PMTiles con el PBF
+  run       REGIÓN [PBF] [--only a,b] [--reuse]     recorta, genera y evalúa
+  region    NOMBRE [PBF]        rehace regions/NOMBRE.geojson desde regions/recipes/
+  snap      REGIÓN [--with published]               prueba el ajuste a calles del editor GTFS
+  serve     [PUERTO]            abre el visualizador (8090)
+
+REGIÓN es un nombre de regions/ (amg, jalisco-plus...), una ruta a un GeoJSON, o --bbox=oeste,sur,este,norte.
+PBF es el nombre de un archivo de data/sources; por omisión, el más reciente. Un perfil es un archivo de experiments/.
+Variables: TILER_HEAP=2g  TILER_THREADS=N  TILER_DATA=directorio  NODO_CENTRAL_DIR=ruta de nodocentral.org
+TXT
+}
+
+compile() {
+  [[ -f $JAR ]] || die "falta $JAR: ejecuta bin/tiler setup"
+  local stamp=$ROOT/build/stamp
+  local sum; sum=$(cat "$ROOT/versions.env" $(find "$ROOT/src/main" "$ROOT/src/test/java" -name '*.java' | sort) | sha256sum)
+  [[ -f $stamp && $(<"$stamp") == "$sum" ]] && return
+  rm -rf "$CLASSES"; mkdir -p "$CLASSES"
+  # Se invoca el compilador como módulo: así basta el entorno de ejecución, sin el paquete JDK completo.
+  # -sourcepath evita que javac recompile las fuentes que Planetiler incluye en su jar.
+  java -m jdk.compiler/com.sun.tools.javac.Main -proc:none -encoding UTF-8 -Xlint:all,-classfile -nowarn \
+    -sourcepath "$ROOT/src/main/java" -cp "$JAR" -d "$CLASSES" \
+    $(find "$ROOT/src/main" "$ROOT/src/test/java" -name '*.java')
+  echo "$sum" > "$stamp"
+}
+
+run_java() {
+  java -Xmx"$HEAP" --enable-native-access=ALL-UNNAMED -cp "$CLASSES:$JAR" "$@"
+}
+
+source_pbf() {
+  local name=${1:-}
+  if [[ -z $name ]]; then
+    name=$(ls -t "$DATA"/sources/*.osm.pbf 2>/dev/null | head -1) || true
+    [[ -n $name ]] || die "no hay ninguna fuente: usa bin/tiler import ARCHIVO.osm.pbf"
+    echo "$name"; return
+  fi
+  for file in "$name" "$DATA/sources/$name" "$DATA/sources/$name.osm.pbf"; do
+    [[ -f $file ]] && { readlink -f "$file"; return; }
+  done
+  die "no existe la fuente $name"
+}
+
+# Deja REGION_NAME y REGION_SPEC a partir de lo que escribió el usuario.
+resolve_region() {
+  case $1 in
+    --bbox=*) REGION_SPEC=${1#--bbox=}; REGION_NAME=bbox-$(echo -n "$REGION_SPEC" | sha256sum | cut -c1-8) ;;
+    *.geojson|*.json) [[ -f $1 ]] || die "no existe $1"; REGION_SPEC=$1; REGION_NAME=$(basename "${1%.*}") ;;
+    *) REGION_NAME=$1
+       if [[ -f $ROOT/regions/$1.geojson ]]; then REGION_SPEC=$ROOT/regions/$1.geojson
+       elif [[ -f $ROOT/regions/$1.bbox ]]; then REGION_SPEC=$ROOT/regions/$1.bbox
+       else die "región desconocida: $1. Disponibles: $(ls "$ROOT/regions" | sed 's/\.[^.]*$//' | tr '\n' ' ')"; fi ;;
+  esac
+  [[ $REGION_NAME =~ ^[A-Za-z0-9._-]+$ ]] || die "nombre de región no válido: $REGION_NAME"
+}
+
+# Recorta y deja CLIP. El directorio lleva la huella de la fuente y de la región.
+clip() {
+  local pbf; pbf=$(source_pbf "${1:-}")
+  local spec=$REGION_SPEC; [[ -f $spec ]] && spec=$(<"$REGION_SPEC")
+  local key; key=$(printf '%s\n' "$pbf" "$(stat -c '%s %Y' "$pbf")" "$spec" "$(osmium --version | head -1)" smart | sha256sum | cut -c1-12)
+  CLIP=$DATA/clips/$REGION_NAME-$key
+  if [[ -f $CLIP/extract.osm.pbf ]]; then
+    echo "Recorte reutilizado: ${CLIP#"$ROOT"/}" >&2; return
+  fi
+  local work=$CLIP.partial
+  rm -rf "$work"; mkdir -p "$work"
+  run_java org.nodocentral.tiler.Main region "$REGION_NAME" "$REGION_SPEC" "$work"
+  echo "Recortando $(basename "$pbf")..." >&2
+  # smart conserva enteras las vías y las relaciones multipolígono que cruzan el borde.
+  osmium extract --strategy=smart --set-bounds --polygon="$work/region.geojson" --output="$work/extract.osm.pbf" "$pbf"
+  jq -n --arg source "$(basename "$pbf")" --arg osmium "$(osmium --version | head -1)" '{source:$source, osmium:$osmium}' > "$work/source.json"
+  mv "$work" "$CLIP"
+}
+
+experiments() {
+  if [[ -n ${ONLY:-} ]]; then echo "${ONLY//,/ }"; return; fi
+  # El orden importa sólo para leer el informe: el primero es la base de comparación.
+  local all; all=$(cd "$ROOT/experiments" && ls ./*.yml | sed 's|^\./||; s/\.yml$//')
+  echo fidelity balanced compact; echo "$all" | grep -vxE 'fidelity|balanced|compact' || true
+}
+
+# Huella de lo que decide el contenido de las teselas. Cambiar la evaluación o el visualizador no obliga a regenerar.
+generator_key() {
+  { echo "$PLANETILER_VERSION"; cat "$ROOT"/src/main/java/org/nodocentral/tiler/{schema,config,build}/*.java "$ROOT/experiments/$1.yml"; } |
+    sha256sum | cut -c1-16
+}
+
+build() {
+  local name config output key
+  for name in $(experiments); do
+    config=$ROOT/experiments/$name.yml
+    [[ -f $config ]] || die "no existe el perfil $name"
+    [[ $(run_java org.nodocentral.tiler.Main check "$config") == "$name" ]] || die "$config: name debe ser $name"
+    output=$DATA/tiles/$REGION_NAME/$name.pmtiles
+    key=$(echo "$(generator_key "$name") $(basename "$CLIP")" | sha256sum | cut -c1-16)
+    if [[ -n ${REUSE:-} && -f $output && $(cat "${output%.pmtiles}.key" 2>/dev/null) == "$key" ]]; then
+      echo "PMTiles reutilizado: ${output#"$ROOT"/}" >&2; continue
+    fi
+    mkdir -p "$DATA/tmp" "$DATA/logs"
+    local tmp; tmp=$(mktemp -d "$DATA/tmp/$name.XXXXXX")
+    echo "Generando $name..." >&2
+    rm -f "${output%.pmtiles}.key"
+    if ! run_java org.nodocentral.tiler.Main generate "$CLIP" "$config" "$output" "$tmp/planetiler" "$THREADS" \
+        > "$DATA/logs/$REGION_NAME-$name.log" 2>&1; then
+      tail -30 "$DATA/logs/$REGION_NAME-$name.log" >&2; rm -rf "$tmp"; die "falló $name"
+    fi
+    rm -rf "$tmp"
+    echo "$key" > "${output%.pmtiles}.key"
+    du -h "$output" >&2
+  done
+}
+
+evaluate() {
+  local archives=() name dir
+  for name in $(experiments); do
+    [[ -f $DATA/tiles/$REGION_NAME/$name.pmtiles ]] || die "falta generar $name para $REGION_NAME"
+    archives+=("$DATA/tiles/$REGION_NAME/$name.pmtiles")
+  done
+  dir=$DATA/reports/$REGION_NAME/$(date +%Y%m%d-%H%M%S)
+  run_java org.nodocentral.tiler.Main report "$CLIP" "$dir" "$THREADS" "${archives[@]}"
+  ln -sfn "$(basename "$dir")" "$DATA/reports/$REGION_NAME/latest"
+  REPORT=$dir
+  echo "Informe: ${dir#"$ROOT"/}/report.md" >&2
+}
+
+command=${1:-help}; [[ $# -gt 0 ]] && shift
+ARGS=()
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --only) ONLY=${2:?falta la lista de perfiles}; shift 2 ;;
+    --only=*) ONLY=${1#*=}; shift ;;
+    --reuse) REUSE=1; shift ;;
+    --maps) MAPS=${2:?falta la lista de mapas}; shift 2 ;;
+    --channel) CHANNEL=${2:?falta el canal}; shift 2 ;;
+    --version) VERSION=${2:?falta la versión}; shift 2 ;;
+    --source) SOURCE=${2:?falta el PBF}; shift 2 ;;
+    --no-viewer) NO_VIEWER=1; shift ;;
+    --with) WITH=${2:?falta el archivo: published}; shift 2 ;;
+    --bbox) ARGS+=("--bbox=${2:?falta el bbox}"); shift 2 ;;
+    *) ARGS+=("$1"); shift ;;
+  esac
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
+
+case $command in
+  setup)
+    mkdir -p "$ROOT/lib"
+    if [[ ! -f $JAR ]]; then
+      curl -fL --retry 3 -o "$JAR.partial" \
+        "https://github.com/onthegomap/planetiler/releases/download/v$PLANETILER_VERSION/planetiler.jar"
+      echo "$PLANETILER_SHA256  $JAR.partial" | sha256sum -c -
+      mv "$JAR.partial" "$JAR"
+    fi
+    [[ -n ${NO_VIEWER:-} ]] || (cd "$ROOT/viewer" && npm ci --ignore-scripts)
+    compile ;;
+  doctor)
+    ok=0
+    check() { if [[ $2 == "$3"* ]]; then echo "✓ $1 $2"; else echo "✗ $1: se probó con $3 y hay ${2:-ninguno}"; ok=1; fi; }
+    check Java "$(java --version 2>/dev/null | head -1 | grep -oE '[0-9]+(\.[0-9]+)*' | head -1)" "$JAVA_MAJOR"
+    java --list-modules 2>/dev/null | grep -q '^jdk.compiler@' && echo "✓ compilador de Java" || { echo "✗ falta el módulo jdk.compiler"; ok=1; }
+    osmium_version=$(osmium --version 2>/dev/null | awk 'NR==1 {print $3}')
+    if [[ -n $osmium_version && $(printf '%s\n' "$OSMIUM_MIN" "$osmium_version" | sort -V | head -1) == "$OSMIUM_MIN" ]]; then echo "✓ osmium $osmium_version"
+    else echo "✗ osmium: se requiere $OSMIUM_MIN o posterior y hay ${osmium_version:-ninguno}"; ok=1; fi
+    node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+    [[ $node_major -ge $NODE_MAJOR ]] && echo "✓ Node $node_major" || { echo "✗ Node: se requiere $NODE_MAJOR o posterior"; ok=1; }
+    command -v jq >/dev/null && echo "✓ jq" || { echo "✗ falta jq"; ok=1; }
+    if [[ -f $JAR ]] && echo "$PLANETILER_SHA256  $JAR" | sha256sum -c --status -; then echo "✓ Planetiler $PLANETILER_VERSION"
+    else echo "✗ Planetiler: ejecuta bin/tiler setup"; ok=1; fi
+    exit $ok ;;
+  test)
+    compile
+    run_java -ea org.nodocentral.tiler.Tests "$ROOT"
+    check_maps ;;
+  download) download "${1:-mexico}"; echo "$SOURCE_FILE" ;;
+  region)
+    [[ $# -ge 1 ]] || die "falta el nombre de la región"
+    compile; region "$1" "${2:-}" ;;
+  version) next_version ;;
+  release) MAPS=${MAPS:-$(all_maps | paste -sd,)}; compile; release ;;
+  validate) [[ $# -ge 1 ]] || die "falta dist/VERSIÓN"; validate_dist "${1%/}" ;;
+  publish) [[ $# -ge 1 ]] || die "falta dist/VERSIÓN"; publish "$1" ;;
+  import)
+    [[ -f ${1:-} ]] || die "uso: bin/tiler import ARCHIVO.osm.pbf"
+    [[ $1 == *.osm.pbf ]] || die "se espera un archivo .osm.pbf"
+    mkdir -p "$DATA/sources"; target=$DATA/sources/$(basename "$1")
+    [[ ! -e $target ]] || die "ya existe $target"
+    info=$(osmium fileinfo --extended --json "$1")
+    if [[ $(jq -r .data.objects_ordered <<<"$info") == true ]]; then ln "$1" "$target" 2>/dev/null || cp "$1" "$target"
+    else echo "El PBF no está ordenado: se ordena al importarlo" >&2; osmium sort -o "$target" "$1"; fi
+    jq '{caja: .header.boxes, nodos: .data.count.nodes, vias: .data.count.ways, relaciones: .data.count.relations, fecha: .data.timestamp.last}' <<<"$info" ;;
+  clip|build|evaluate|run)
+    [[ $# -ge 1 ]] || die "falta la región"
+    compile; resolve_region "$1"; clip "${2:-}"
+    case $command in
+      clip) echo "$CLIP" ;;
+      build) build ;;
+      evaluate) evaluate ;;
+      run) build; evaluate ;;
+    esac ;;
+  snap)
+    [[ $# -ge 1 ]] || die "falta la región"
+    resolve_region "$1"
+    exec node "$ROOT/viewer/snap-bench.mjs" "$DATA" "$REGION_NAME" ${WITH:+"$WITH"} ;;
+  serve)
+    exec node "$ROOT/viewer/server.mjs" "$DATA" "${1:-8090}" ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; die "orden desconocida: $command" ;;
+esac

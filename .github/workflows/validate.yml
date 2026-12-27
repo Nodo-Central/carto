@@ -1,0 +1,32 @@
+name: Validar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No descarga datos: las pruebas generan un mapa completo con un PBF sintético.
+      - uses: ./.github/actions/tools
+
+      - name: Revisar la sintaxis de los scripts
+        run: |
+          bash -n bin/tiler
+          bash -n bin/release.sh
+          for file in viewer/*.mjs; do node --check "$file"; done
+          for file in viewer/public/*.js; do node --check --input-type=module < "$file"; done

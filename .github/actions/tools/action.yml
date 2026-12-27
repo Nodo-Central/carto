@@ -1,0 +1,38 @@
+name: Herramientas
+description: Instala Osmium y Planetiler desde la caché de binarios. Java 25, jq, Node y gh vienen en la imagen.
+
+runs:
+  using: composite
+  steps:
+    # La versión de la imagen va en la clave: las bibliotecas de Osmium deben ser las de ese mismo sistema.
+    - id: image
+      shell: bash
+      run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          lib
+          ~/.cache/osmium-debs
+        key: tools-${{ steps.image.outputs.version }}-${{ hashFiles('versions.env') }}
+
+    - name: Instalar Osmium
+      shell: bash
+      run: |
+        debs=$HOME/.cache/osmium-debs
+        if ! ls "$debs"/osmium-tool_*.deb > /dev/null 2>&1; then
+          sudo apt-get update -q
+          sudo mkdir -p "$debs/partial"
+          sudo apt-get install -yq --no-install-recommends --download-only -o Dir::Cache::archives="$debs" osmium-tool
+          sudo rm -rf "$debs/partial" "$debs/lock"
+          sudo chown -R "$USER" "$debs"
+        fi
+        sudo apt-get install -yq --no-install-recommends "$debs"/*.deb
+
+    # doctor comprueba el SHA-256 de Planetiler, también cuando sale de la caché.
+    - name: Preparar Planetiler y probar
+      shell: bash
+      run: |
+        bin/tiler setup --no-viewer
+        bin/tiler doctor
+        bin/tiler test
