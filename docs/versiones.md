@@ -35,7 +35,7 @@ Entre dos descargas puede salir una versión nueva. Para obtener el manifiesto y
 | `schema_version` | Versión del formato del manifiesto. Si no la conoces, no interpretes el resto. |
 | `map_id`, `version`, `channel` | Qué mapa es y cuál versión. |
 | `tile_schema_version` | Entero. Cambia sólo cuando un consumidor puede romperse. |
-| `tile_schema` | Versión completa del esquema, por ejemplo `1.1.0`. |
+| `tile_schema` | Versión completa del esquema, por ejemplo `1.2.0`. |
 | `profile.name` | Perfil de `experiments/` con el que se generó. |
 | `profile.fingerprint` | Huella del esquema, la configuración y el generador. Si cambia, el contenido puede haber cambiado aunque los datos de OSM sean los mismos. |
 | `bounds`, `min_zoom`, `max_zoom` | Cobertura: `oeste, sur, este, norte`. |
@@ -51,6 +51,8 @@ La versión está en [Schema.java](../src/main/java/org/nodocentral/tiler/schema
 - **Menor:** se agregan capas, atributos o valores de `kind`. Un consumidor debe ignorar lo que no conoce.
 - **Parche:** correcciones que no cambian lo que un consumidor puede esperar.
 
+El contrato completo rige en `max_zoom`. Lo que traen los zooms menores depende del perfil: ver [esquema.md](esquema.md#zooms-menores-al-máximo).
+
 Lo que debería hacer un consumidor como Mi Viaje:
 
 1. Leer el manifiesto antes de descargar el mapa.
@@ -59,7 +61,9 @@ Lo que debería hacer un consumidor como Mi Viaje:
 
 ## Validación
 
-`bin/tiler release` se detiene, y no hay nada que publicar, si un mapa incumple los límites de `maps/<mapa>.json` o la comparación con el PBF encuentra vías perdidas, vértices fuera de orden, entidades sin origen o atributos alterados. `bin/tiler publish` exige además que:
+`bin/tiler release` se detiene, y no hay nada que publicar, si un mapa incumple `checks` en `maps/<mapa>.json` o la comparación con el PBF encuentra vías perdidas, vértices fuera de orden, entidades sin origen o atributos alterados. Los valores de `warnings` (peso del archivo y, en `max_overview_tile_kib`, de cualquier tesela por debajo del zoom máximo) sólo producen un aviso: un mapa puede crecer por buenas razones.
+
+`bin/tiler publish` exige además que:
 
 - estén todos los mapas y coincidan sus sumas;
 - el commit ya esté en GitHub y no hubiera cambios sin confirmar al generar;

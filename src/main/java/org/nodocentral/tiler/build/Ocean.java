@@ -44,25 +44,29 @@ public final class Ocean {
     Path file = clip.resolve("ocean-" + REVISION + ".geojson");
     if (!Files.exists(file)) {
       Geometry region = Region.parse("", clip.resolve("region.geojson").toString()).geometry();
-      ObjectNode root = Json.MAPPER.createObjectNode().put("type", "FeatureCollection");
-      ArrayNode features = root.putArray("features");
-      for (Polygon polygon : build(region, coastline(clip.resolve("extract.osm.pbf")))) {
-        ObjectNode feature = features.addObject().put("type", "Feature");
-        feature.putObject("properties");
-        ArrayNode rings = feature.putObject("geometry").put("type", "Polygon").putArray("coordinates");
-        for (int r = -1; r < polygon.getNumInteriorRing(); r++) {
-          ArrayNode points = rings.addArray();
-          for (Coordinate c : ring(polygon, r).getCoordinates()) {
-            points.addArray().add(c.x).add(c.y);
-          }
-        }
-      }
-      Path partial = clip.resolve("ocean.partial");
-      Files.writeString(partial, Json.MAPPER.writer().without(
-        com.fasterxml.jackson.databind.SerializationFeature.INDENT_OUTPUT).writeValueAsString(root));
-      Files.move(partial, file, StandardCopyOption.REPLACE_EXISTING);
+      write(build(region, coastline(clip.resolve("extract.osm.pbf"))), file);
     }
     return Json.read(file).path("features").isEmpty() ? null : file;
+  }
+
+  static void write(List<Polygon> polygons, Path file) throws IOException {
+    ObjectNode root = Json.MAPPER.createObjectNode().put("type", "FeatureCollection");
+    ArrayNode features = root.putArray("features");
+    for (Polygon polygon : polygons) {
+      ObjectNode feature = features.addObject().put("type", "Feature");
+      feature.putObject("properties");
+      ArrayNode rings = feature.putObject("geometry").put("type", "Polygon").putArray("coordinates");
+      for (int r = -1; r < polygon.getNumInteriorRing(); r++) {
+        ArrayNode points = rings.addArray();
+        for (Coordinate c : ring(polygon, r).getCoordinates()) {
+          points.addArray().add(c.x).add(c.y);
+        }
+      }
+    }
+    Path partial = file.resolveSibling(file.getFileName() + ".partial");
+    Files.writeString(partial, Json.MAPPER.writer().without(
+      com.fasterxml.jackson.databind.SerializationFeature.INDENT_OUTPUT).writeValueAsString(root));
+    Files.move(partial, file, StandardCopyOption.REPLACE_EXISTING);
   }
 
   /** Las vías de costa completas, en longitud y latitud y en su sentido original. */
@@ -99,9 +103,20 @@ public final class Ocean {
     return result;
   }
 
+  /** Una región separada en agua y tierra. */
+  record Surfaces(List<Polygon> sea, List<Polygon> land) {}
+
   public static List<Polygon> build(Geometry region, List<Coordinate[]> coastline) {
+    return split(region, coastline).sea();
+  }
+
+  static Surfaces split(Geometry region, List<Coordinate[]> coastline) {
     if (coastline.isEmpty()) {
-      return List.of();
+      var whole = new ArrayList<Polygon>();
+      for (int i = 0; i < region.getNumGeometries(); i++) {
+        whole.add((Polygon) region.getGeometryN(i));
+      }
+      return new Surfaces(List.of(), whole);
     }
     var index = new STRtree();
     var lines = new ArrayList<Geometry>();
@@ -116,17 +131,15 @@ public final class Ocean {
     polygonizer.add(UnaryUnionOp.union(lines));
     var locator = new IndexedPointInAreaLocator(region);
     var sea = new ArrayList<Polygon>();
+    var land = new ArrayList<Polygon>();
     for (Object found : polygonizer.getPolygons()) {
       Polygon polygon = (Polygon) found;
       if (locator.locate(polygon.getInteriorPoint().getCoordinate()) == Location.EXTERIOR) {
         continue;
       }
-      double balance = seaward(polygon, index);
-      if (balance > 0) {
-        sea.add(polygon);
-      }
+      (seaward(polygon, index) > 0 ? sea : land).add(polygon);
     }
-    return sea;
+    return new Surfaces(sea, land);
   }
 
   /** Longitud de costa que deja el polígono a su derecha menos la que lo deja a su izquierda. */

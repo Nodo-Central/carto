@@ -83,14 +83,19 @@ check_maps() {
 
 # --- validación ---------------------------------------------------------------------------------------------------------
 
+# En GitHub Actions el aviso aparece también en el resumen de la ejecución.
+warn() {
+  echo "⚠ $1" >&2
+  [[ ${GITHUB_ACTIONS:-} != true ]] || echo "::warning::$1" >&2
+}
+
 # Compara el informe con los límites de maps/NOMBRE.json. Los datos dañados o el recorte vacío no deben publicarse.
 validate_map() {
   local map=$1 report=$2 problems
   problems=$(jq -r --slurpfile spec "$ROOT/maps/$map.json" '
     $spec[0].checks as $c | .runs[0] as $run | $run.evaluation as $e | ($e.max_zoom | tostring) as $z
-    | ($run.build.output_bytes / 1048576) as $mib | $e.conservation.roads as $roads
-    | [ (if $mib < $c.min_mib or $mib > $c.max_mib then "pesa \($mib | floor) MiB, fuera de \($c.min_mib)-\($c.max_mib)" else empty end),
-        (if $e.max_zoom != 15 then "el zoom máximo es \($e.max_zoom)" else empty end),
+    | $e.conservation.roads as $roads
+    | [ (if $e.max_zoom != 15 then "el zoom máximo es \($e.max_zoom)" else empty end),
         (["roads", "transit", "road_points", "buildings", "pois", "landuse", "water", "boundaries", "places"][]
           | select($e.zooms[$z].layers[.] == null) | "falta la capa \(.)"),
         (if $roads.source_elements < $c.min_roads then "sólo hay \($roads.source_elements) vías en la fuente" else empty end),
@@ -105,6 +110,14 @@ validate_map() {
     | .[]' "$report") || die "no se pudo leer $report"
   [[ -z $problems ]] || die "$map no pasa la validación:"$'\n'"$(sed 's/^/  - /' <<<"$problems")"
   echo "✓ $map cumple sus límites" >&2
+  # El peso nunca detiene una versión: un mapa puede crecer por buenas razones. Sólo conviene enterarse.
+  jq -r --slurpfile spec "$ROOT/maps/$map.json" '
+    ($spec[0].warnings // {}) as $w | .runs[0] as $run | $run.evaluation as $e | ($run.build.output_bytes / 1048576) as $mib
+    | (if $mib < ($w.min_mib // 0) or $mib > ($w.max_mib // infinite) then "pesa \($mib | floor) MiB; lo habitual es \($w.min_mib)-\($w.max_mib)" else empty end),
+      ([$e.zooms | to_entries[] | select((.key | tonumber) < $e.max_zoom) | .value.largest_tile_bytes / 1024] | max
+        | select(. > ($w.max_overview_tile_kib // infinite))
+        | "su tesela más pesada antes de z\($e.max_zoom) tiene \(floor) KiB; lo habitual es hasta \($w.max_overview_tile_kib)")
+    ' "$report" | while read -r problem; do warn "$map: $problem"; done
 }
 
 # Comprueba que un directorio de dist/ esté completo y sin cambios.
@@ -152,7 +165,7 @@ manifest() {
       build: { commit: (if $commit == "" then null else $commit end), dirty: $dirty, environment: $environment,
         planetiler_version: $info.planetiler_version, osmium_version: $osmium, generated_at: $info.generated_at },
       asset: { filename: $filename, size: $size, sha256: $sha },
-      license: "ODbL-1.0", attribution: "© colaboradores de OpenStreetMap"
+      license: "ODbL-1.0", attribution: "© colaboradores de OpenStreetMap (ODbL 1.0). Cobertura del suelo: © ESA WorldCover project 2020 / Contains modified Copernicus Sentinel data (2020) processed by ESA WorldCover consortium (CC BY 4.0). Fondo: © Protomaps."
     }'
 }
 
@@ -162,7 +175,7 @@ notes() {
     "Datos de OpenStreetMap del \(.[0].source.timestamp) · canal `\(.[0].channel)` · esquema \(.[0].tile_schema)\n",
     "| Mapa | Tamaño | SHA-256 |", "|---|---:|---|",
     (.[] | "| **\(.title)**<br>\(.description) | \(.asset.size / 1048576 * 10 | round / 10) MiB | `\(.asset.sha256)` |"),
-    "\nCada mapa tiene su `.manifest.json`. © colaboradores de OpenStreetMap, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)."
+    "\nCada mapa tiene su `.manifest.json`. © colaboradores de OpenStreetMap, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Cobertura del suelo: © ESA WorldCover project 2020 / Contains modified Copernicus Sentinel data (2020) processed by ESA WorldCover consortium, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Fondo: © [Protomaps](https://protomaps.com)."
   ' "$dist"/*.manifest.json
 }
 

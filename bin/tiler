@@ -39,6 +39,7 @@ Experimentos
   evaluate  REGIÓN [PBF] [--only a,b]               compara los PMTiles con el PBF
   run       REGIÓN [PBF] [--only a,b] [--reuse]     recorta, genera y evalúa
   region    NOMBRE [PBF]        rehace regions/NOMBRE.geojson desde regions/recipes/
+  background ARCHIVO.pmtiles    rehace background/ desde un archivo de Protomaps
   snap      REGIÓN [--with published]               prueba el ajuste a calles del editor GTFS
   serve     [PUERTO]            abre el visualizador (8090)
 
@@ -79,6 +80,8 @@ source_pbf() {
   die "no existe la fuente $name"
 }
 
+BACKGROUND=$ROOT/background/fondo-z7.pmtiles
+
 # Deja REGION_NAME y REGION_SPEC a partir de lo que escribió el usuario.
 resolve_region() {
   case $1 in
@@ -97,7 +100,7 @@ clip() {
   local pbf; pbf=$(source_pbf "${1:-}")
   local spec=$REGION_SPEC; [[ -f $spec ]] && spec=$(<"$REGION_SPEC")
   local key; key=$(printf '%s\n' "$pbf" "$(stat -c '%s %Y' "$pbf")" "$spec" "$(osmium --version | head -1)" smart | sha256sum | cut -c1-12)
-  CLIP=$DATA/clips/$REGION_NAME-$key
+  CLIP=$DATA/clips/$REGION_NAME-$key; PBF=$pbf
   if [[ -f $CLIP/extract.osm.pbf ]]; then
     echo "Recorte reutilizado: ${CLIP#"$ROOT"/}" >&2; return
   fi
@@ -111,16 +114,35 @@ clip() {
   mv "$work" "$CLIP"
 }
 
+# Lo que orienta fuera de la región: se saca una vez por fuente y se une a cada recorte.
+CONTEXT_TAGS=(w/highway=motorway,motorway_link,trunk,trunk_link,primary r/admin_level=2,4
+  n/place=country,state,city,town natural=water w/natural=coastline w/waterway=river)
+surroundings() {
+  local pbf=$1 context key
+  key=$(printf '%s\n' "$pbf" "$(stat -c '%s %Y' "$pbf")" "${CONTEXT_TAGS[@]}" | sha256sum | cut -c1-12)
+  context=$DATA/clips/context-$key.osm.pbf
+  [[ -f $CLIP/surroundings.osm.pbf && $(cat "$CLIP/surroundings.key" 2>/dev/null) == "$key" ]] && return
+  if [[ ! -f $context ]]; then
+    echo "Extrayendo los alrededores de $(basename "$pbf")..." >&2
+    osmium tags-filter --overwrite -f pbf -o "$context.partial" "$pbf" "${CONTEXT_TAGS[@]}"
+    mv "$context.partial" "$context"
+  fi
+  osmium merge --overwrite -f pbf -o "$CLIP/surroundings.partial" "$CLIP/extract.osm.pbf" "$context"
+  mv "$CLIP/surroundings.partial" "$CLIP/surroundings.osm.pbf"
+  rm -f "$CLIP"/land-*.geojson "$CLIP"/sea-*.geojson
+  echo "$key" > "$CLIP/surroundings.key"
+}
+
 experiments() {
   if [[ -n ${ONLY:-} ]]; then echo "${ONLY//,/ }"; return; fi
   # El orden importa sólo para leer el informe: el primero es la base de comparación.
   local all; all=$(cd "$ROOT/experiments" && ls ./*.yml | sed 's|^\./||; s/\.yml$//')
-  echo fidelity balanced compact; echo "$all" | grep -vxE 'fidelity|balanced|compact' || true
+  echo fidelity hybrid balanced compact; echo "$all" | grep -vxE 'fidelity|hybrid|balanced|compact' || true
 }
 
 # Huella de lo que decide el contenido de las teselas. Cambiar la evaluación o el visualizador no obliga a regenerar.
 generator_key() {
-  { echo "$PLANETILER_VERSION"; cat "$ROOT"/src/main/java/org/nodocentral/tiler/{schema,config,build}/*.java "$ROOT/experiments/$1.yml"; } |
+  { echo "$PLANETILER_VERSION"; cat "$ROOT"/src/main/java/org/nodocentral/tiler/{schema,config,build}/*.java "$ROOT/experiments/$1.yml" "$BACKGROUND"; echo "${CONTEXT_TAGS[@]}"; } |
     sha256sum | cut -c1-16
 }
 
@@ -136,10 +158,11 @@ build() {
       echo "PMTiles reutilizado: ${output#"$ROOT"/}" >&2; continue
     fi
     mkdir -p "$DATA/tmp" "$DATA/logs"
+    ! grep -q '^backdrop:' "$config" || surroundings "$PBF"
     local tmp; tmp=$(mktemp -d "$DATA/tmp/$name.XXXXXX")
     echo "Generando $name..." >&2
     rm -f "${output%.pmtiles}.key"
-    if ! run_java org.nodocentral.tiler.Main generate "$CLIP" "$config" "$output" "$tmp/planetiler" "$THREADS" \
+    if ! run_java org.nodocentral.tiler.Main generate "$CLIP" "$config" "$output" "$tmp/planetiler" "$THREADS" "$BACKGROUND" \
         > "$DATA/logs/$REGION_NAME-$name.log" 2>&1; then
       tail -30 "$DATA/logs/$REGION_NAME-$name.log" >&2; rm -rf "$tmp"; die "falló $name"
     fi
@@ -214,6 +237,11 @@ case $command in
   region)
     [[ $# -ge 1 ]] || die "falta el nombre de la región"
     compile; region "$1" "${2:-}" ;;
+  background)
+    [[ -f ${1:-} ]] || die "uso: bin/tiler background ARCHIVO.pmtiles de Protomaps"
+    compile; mkdir -p "$(dirname "$BACKGROUND")"
+    run_java org.nodocentral.tiler.Main background "$1" "$BACKGROUND.partial"
+    mv "$BACKGROUND.partial" "$BACKGROUND"; du -h "$BACKGROUND" ;;
   version) next_version ;;
   release) MAPS=${MAPS:-$(all_maps | paste -sd,)}; compile; release ;;
   validate) [[ $# -ge 1 ]] || die "falta dist/VERSIÓN"; validate_dist "${1%/}" ;;

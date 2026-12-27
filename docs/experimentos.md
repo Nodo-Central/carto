@@ -5,6 +5,7 @@
 | Archivo | Idea |
 |---|---|
 | `fidelity.yml` | Sin simplificación ni filtro por tamaño, con todas las etiquetas. |
+| `hybrid.yml` | **El que se publica.** z15 idéntico a `fidelity`; más lejos, vías fusionadas con sólo lo que se dibuja. |
 | `balanced.yml` | Simplifica al alejarse, nada en z15; conserva los cruces. |
 | `compact.yml` | Simplifica y filtra en todos los zooms. |
 
@@ -24,8 +25,14 @@ Para otro experimento basta agregar `experiments/mi-prueba.yml` con `name: mi-pr
 | `min_size_px` | Largo mínimo de las líneas; lado del cuadrado mínimo de los polígonos. |
 | `buffer_px` | Margen que cada tesela repite de sus vecinas. |
 | `kind_min_zoom` | Zoom inicial por `kind` o `kind_detail`. |
+| `backdrop.context_max_zoom` | En la raíz. Hasta dónde se dibujan carreteras, ciudades, límites y agua de fuera de la región. Sin `backdrop` no hay alrededores. |
+| `backdrop.landcover_max_zoom` | Hasta dónde se pinta la cobertura del suelo. |
 | `tags.mode` | `all` o `relevant`. |
 | `tags.min_zoom` | Desde qué zoom van las etiquetas OSM. Los atributos normalizados van siempre. |
+| `overview.max_zoom` | Último zoom que sólo sirve para dibujar. Siempre menor que el máximo. |
+| `overview.attributes` | Los únicos atributos normalizados que van en esos zooms. |
+| `overview.merge` | Une líneas y polígonos de atributos iguales, que pierden su `id`. Las líneas se simplifican después de unirse. |
+| `overview.label_min_zoom` | Desde qué zoom va el nombre, por `kind`; `"*"` es el resto. Un nombre que no se rotula sólo impide fusionar. |
 | `exclude.kinds` | Valores de `kind` o `kind_detail` que se omiten. |
 | `exclude.tags` | Elementos con `clave=valor` o `clave=*`. |
 | `exclude.attributes` | Atributos que se omiten; `addr:*` es un prefijo. |

@@ -7,7 +7,11 @@ Genera y publica los mapas vectoriales de [Nodo Central](https://nodocentral.org
 | `jalisco-plus` | Jalisco, el municipio de Bahía de Banderas (Nayarit) y 15 km de mar |
 | `amg` | Guadalajara, Zapopan, San Pedro Tlaquepaque, Tonalá, Tlajomulco de Zúñiga, El Salto, Juanacatlán, Ixtlahuacán de los Membrillos y Zapotlanejo |
 
-Se publican con el perfil `fidelity`: ninguna línea se simplifica en ningún zoom y pasan todas las etiquetas de OSM. Lo único que separa la geometría de la original es la rejilla de las teselas, 0.20 m como máximo en z15.
+Se publican con el perfil `hybrid`:
+
+- **z15** lleva todo: cada vía de OSM por separado, sin simplificar y con todas sus etiquetas. Lo único que la separa de la original es la rejilla de las teselas, 0.20 m como máximo. Los cálculos deben leer este zoom.
+- **z14 y menores** son sólo para dibujar: las vías iguales van unidas, con los atributos que usa el estilo. La simplificación no pasa de un cuarto de píxel.
+- **Alrededores:** hasta z10 se ven las carreteras, ciudades, límites estatales y agua de fuera de la región, y hasta z9 la cobertura del suelo. Tierra y mar van en todos los zooms.
 
 Los archivos se descargan de [Releases](https://github.com/Nodo-Central/carto/releases). El manifiesto, los canales y la compatibilidad están en [docs/versiones.md](docs/versiones.md).
 
@@ -103,4 +107,6 @@ Las pruebas cubren el esquema, la configuración, la simplificación, las region
 ## Licencias
 
 - **Código:** [Apache 2.0](LICENSE).
+- **Fondo** (`background/`): © [Protomaps](https://protomaps.com), extraído de sus mapas, con datos de OpenStreetMap, Natural Earth y ESA WorldCover.
+- **Cobertura del suelo** (capa `landcover`): [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Quien la muestre debe agregar «© ESA WorldCover project 2020 / Contains modified Copernicus Sentinel data (2020) processed by ESA WorldCover consortium». El detalle está en [NOTICE](NOTICE).
 - **Datos derivados de OpenStreetMap:** [ODbL 1.0](LICENSE-DATA). Cubre los GeoJSON de `regions/` y los PMTiles de cada release. Quien los use debe mostrar «© colaboradores de OpenStreetMap», y quien publique una base de datos derivada debe hacerlo con la misma licencia.

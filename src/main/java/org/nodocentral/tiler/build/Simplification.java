@@ -43,6 +43,11 @@ public final class Simplification {
     return GeoUtils.JTS_FACTORY.createLineString(kept.toArray(Coordinate[]::new));
   }
 
+  /** Para líneas ya unidas, en píxeles de tesela: lo que mide 1.0 en {@link #apply} mide aquí 256. */
+  static Geometry merged(Geometry geometry, LayerConfig config, int zoom) {
+    return simplify(geometry, config.methodAt(zoom), config.tolerancePx().at(zoom));
+  }
+
   private static Geometry simplify(Geometry geometry, LayerConfig.Method method, double tolerance) {
     return switch (method) {
       case NONE -> geometry;

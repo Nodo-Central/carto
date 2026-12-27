@@ -20,11 +20,11 @@ import org.nodocentral.tiler.schema.Attributes;
  * desconocida es un error: un parámetro mal escrito daría un experimento distinto del que se cree estar midiendo.
  */
 public record ExperimentConfig(String name, String title, String description, int minZoom, int maxZoom,
-  Map<String, LayerConfig> layers) {
+  Map<String, LayerConfig> layers, Backdrop backdrop) {
   private static final Set<String> ROOT = Set.of("name", "title", "description", "min_zoom", "max_zoom", "defaults",
-    "layers");
+    "layers", "backdrop");
   private static final Set<String> LAYER = Set.of("enabled", "min_zoom", "max_zoom", "buffer_px", "min_size_px",
-    "simplify", "kind_min_zoom", "tags", "exclude");
+    "simplify", "kind_min_zoom", "tags", "exclude", "overview");
 
   public static ExperimentConfig load(Path file) throws IOException {
     return parse(Files.readString(file));
@@ -53,7 +53,19 @@ public record ExperimentConfig(String name, String title, String description, in
       layers.put(layer, layer(merged, layer, minZoom, maxZoom));
     }
     return new ExperimentConfig(name, text(root, "title", name), text(root, "description", ""), minZoom, maxZoom,
-      Map.copyOf(layers));
+      Map.copyOf(layers), backdrop(root.path("backdrop"), maxZoom));
+  }
+
+  private static Backdrop backdrop(JsonNode n, int maxZoom) {
+    if (n.isMissingNode()) {
+      return null;
+    }
+    checkKeys(n, Set.of("context_max_zoom", "landcover_max_zoom"), "backdrop");
+    var result = new Backdrop(zoom(n, "context_max_zoom", 10), zoom(n, "landcover_max_zoom", 7));
+    if (result.contextMaxZoom() >= maxZoom || result.landcoverMaxZoom() >= maxZoom) {
+      throw new IllegalArgumentException("backdrop debe terminar antes del zoom máximo, que sólo lleva la región");
+    }
+    return result;
   }
 
   private static LayerConfig layer(JsonNode n, String layer, int minZoom, int maxZoom) {
@@ -99,7 +111,28 @@ public record ExperimentConfig(String name, String title, String description, in
       Math.min(maxZoom, zoom(n, "max_zoom", 15)), buffer, table(n, "min_size_px", layer), method,
       table(simplify, "tolerance_px", layer), simplify.path("preserve_junctions").asBoolean(false),
       Map.copyOf(kindMinZoom), mode.equals("all"), zoom(tags, "min_zoom", 0), strings(exclude, "kinds"),
-      List.copyOf(rules), new Attributes.Matcher(attributes));
+      List.copyOf(rules), new Attributes.Matcher(attributes), overview(n.path("overview"), layer, maxZoom));
+  }
+
+  private static LayerConfig.Overview overview(JsonNode n, String layer, int maxZoom) {
+    if (n.isMissingNode()) {
+      return null;
+    }
+    checkKeys(n, Set.of("max_zoom", "merge", "attributes", "label_min_zoom"), layer + ".overview");
+    int last = zoom(n, "max_zoom", maxZoom - 1);
+    if (last >= maxZoom) {
+      throw new IllegalArgumentException(layer + ".overview.max_zoom debe ser menor que el zoom máximo, que conserva " +
+        "cada elemento de OSM");
+    }
+    List<String> attributes = strings(n, "attributes");
+    if (!attributes.contains("kind")) {
+      throw new IllegalArgumentException(layer + ".overview.attributes: kind es obligatorio en el esquema");
+    }
+    var labels = new HashMap<String, Integer>();
+    n.path("label_min_zoom").fieldNames()
+      .forEachRemaining(kind -> labels.put(kind, zoom(n.path("label_min_zoom"), kind, 0)));
+    return new LayerConfig.Overview(last, n.path("merge").asBoolean(false), new Attributes.Matcher(attributes),
+      Map.copyOf(labels));
   }
 
   private static ZoomTable table(JsonNode n, String key, String layer) {

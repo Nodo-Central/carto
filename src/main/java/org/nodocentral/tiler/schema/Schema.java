@@ -14,9 +14,13 @@ import org.nodocentral.tiler.schema.Mapped.Shape;
  * porque el editor GTFS y Mi Viaje ya los leen. Es un contrato de nombres, no una dependencia: ver docs/esquema.md.
  */
 public final class Schema {
-  public static final String VERSION = "1.1.0";
+  public static final String VERSION = "1.2.0";
   /** El mar, calculado con la línea de costa. Va debajo del resto del agua. */
   public static final Mapped OCEAN = new Mapped("water", Mapped.Shape.POLYGON, "ocean", null, Map.of(), 0, -1);
+
+  /** Capas de fondo: no salen de elementos de OSM y no se configuran como las demás. */
+  public static final String EARTH = "earth";
+  public static final String LANDCOVER = "landcover";
 
   private static final Set<String> MAJOR = Set.of("trunk", "trunk_link", "primary", "primary_link", "secondary",
     "secondary_link", "tertiary", "tertiary_link");
@@ -41,6 +45,10 @@ public final class Schema {
     "residential", "platform", "corridor");
   private static final List<String> POI_KEYS = List.of("amenity", "shop", "tourism", "leisure", "healthcare", "office",
     "historic", "craft", "emergency", "aeroway");
+  /** Lugares que orientan por sí mismos. */
+  private static final Set<String> LANDMARK_POIS = Set.of("hospital", "university", "college", "townhall", "stadium",
+    "museum", "theatre", "library", "zoo", "aerodrome", "terminal", "marketplace", "mall", "department_store",
+    "supermarket", "park", "nature_reserve", "peak", "volcano", "beach", "attraction");
   /** Mobiliario tan abundante que sólo tiene sentido en el zoom de mayor detalle. */
   private static final Set<String> MINOR_POIS = Set.of("bench", "waste_basket", "parking_space", "vending_machine",
     "bicycle_parking", "recycling", "fire_hydrant", "swimming_pool", "pitch", "garden", "information", "picnic_table",
@@ -67,6 +75,18 @@ public final class Schema {
     }
     poi(e, out);
     return out;
+  }
+
+  /** Lo que orienta fuera de la región: carreteras, ciudades, límites estatales y agua. */
+  public static boolean isContext(Element e, Mapped mapped) {
+    return switch (mapped.layer()) {
+      case "roads" -> mapped.kind().equals("highway") || mapped.kindDetail() != null &&
+        Set.of("trunk", "trunk_link", "primary").contains(mapped.kindDetail());
+      case "boundaries" -> Set.of("country", "region").contains(mapped.kind()) && !e.affirms("maritime");
+      case "places" -> Set.of("country", "region", "locality").contains(mapped.kind());
+      case "water" -> true;
+      default -> false;
+    };
   }
 
   // --- roads ---------------------------------------------------------------------------------------------------
@@ -122,7 +142,7 @@ public final class Schema {
       kind = "major_road";
       zoom = switch (base) {
         case "trunk" -> 6;
-        case "primary" -> 8;
+        case "primary" -> 7;
         case "secondary" -> 9;
         default -> 10;
       };
@@ -398,7 +418,7 @@ public final class Schema {
       case "country" -> { kind = "country"; zoom = 1; }
       case "state", "province" -> { kind = "region"; zoom = 4; }
       case "city" -> { kind = "locality"; zoom = 5; }
-      case "town" -> { kind = "locality"; zoom = 8; }
+      case "town" -> { kind = "locality"; zoom = 7; }
       case "village" -> { kind = "locality"; zoom = 10; }
       case "hamlet", "isolated_dwelling" -> { kind = "locality"; zoom = 12; }
       case "borough", "suburb" -> { kind = "macrohood"; zoom = 11; }
@@ -460,9 +480,21 @@ public final class Schema {
       return;
     }
     Map<String, Object> attrs = named(e);
-    int zoom = MINOR_POIS.contains(kind) || !e.has("name") ? 15 : 14;
+    // min_zoom dice al estilo desde cuándo dibujarlo; en la tesela está siempre desde z15.
+    int zoom = poiZoom(key, kind, e.has("name"));
     attrs.put("min_zoom", zoom);
-    out.add(new Mapped("pois", e.type() == Element.Type.NODE ? Shape.POINT : Shape.LABEL, kind, key, attrs, zoom, 0));
+    out.add(new Mapped("pois", e.type() == Element.Type.NODE ? Shape.POINT : Shape.LABEL, kind, key, attrs, 15, 0));
+  }
+
+  /** Antes de z16 se leen los nombres de las calles; ahí sólo estorban los lugares que sirven de referencia. */
+  private static int poiZoom(String key, String kind, boolean named) {
+    if (!named || MINOR_POIS.contains(kind)) {
+      return 17;
+    }
+    if (LANDMARK_POIS.contains(kind)) {
+      return 15;
+    }
+    return Set.of("shop", "office", "craft").contains(key) ? 17 : 16;
   }
 
   // --- utilidades ------------------------------------------------------------------------------------------------

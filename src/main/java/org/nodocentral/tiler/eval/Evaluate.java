@@ -175,6 +175,9 @@ public final class Evaluate {
     var outlines = new HashMap<Key, List<double[]>>();
     var ocean = new ArrayList<double[]>();
     for (VectorTile.Feature feature : VectorTile.decode(raw)) {
+      if (!config.layers().containsKey(feature.layer())) {
+        continue; // el fondo no viene de OSM
+      }
       LayerStats layer = stats.layer(feature.layer());
       layer.features++;
       List<double[]> parts = decode(feature.geometry().commands(), feature.geometry().geomType());
@@ -182,6 +185,10 @@ public final class Evaluate {
       if (feature.layer().equals(Schema.OCEAN.layer()) && Schema.OCEAN.kind().equals(feature.tags().get("kind"))) {
         ocean.addAll(parts);
         continue;
+      }
+      if (feature.geometry().geomType() != GeometryType.POINT &&
+        config.layers().get(feature.layer()).mergesAt(coord.z())) {
+        continue; // reúne muchos elementos: no hay uno con el que compararla
       }
       layer.ids.add(feature.id());
       Reference.Item item = reference.byId.get(feature.id());
@@ -345,6 +352,7 @@ public final class Evaluate {
     var layers = new LinkedHashMap<String, Object>();
     stats.layers.forEach((name, layer) -> {
       var out = new LinkedHashMap<String, Object>();
+      out.put("merged", config.layers().get(name).mergesAt(zoom));
       out.put("elements", layer.ids.size());
       out.put("features", layer.features);
       out.put("vertices", layer.vertices);

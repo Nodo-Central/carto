@@ -115,7 +115,7 @@ public final class Tests {
   }
 
   private static void configuration(Path root) throws IOException {
-    for (String name : List.of("fidelity", "balanced", "compact")) {
+    for (String name : List.of("fidelity", "hybrid", "balanced", "compact")) {
       check("perfil " + name, name, ExperimentConfig.load(root.resolve("experiments/" + name + ".yml")).name());
     }
     var config = ExperimentConfig.parse("""
@@ -134,6 +134,9 @@ public final class Tests {
     rejects("capa inexistente", "name: x\nlayers: {road: {}}");
     rejects("método inexistente", "name: x\ndefaults: {simplify: {method: magia}}");
     rejects("zoom fuera de rango", "name: x\nmax_zoom: 20");
+    rejects("zooms de dibujo hasta el máximo", "name: x\ndefaults: {overview: {max_zoom: 15, attributes: [kind]}}");
+    rejects("zooms de dibujo sin kind", "name: x\ndefaults: {overview: {attributes: [name]}}");
+    rejects("alrededores hasta el zoom máximo", "name: x\nbackdrop: {context_max_zoom: 15}");
     rejects("tolerancia negativa", "name: x\ndefaults: {simplify: {tolerance_px: -1}}");
   }
 
@@ -176,11 +179,14 @@ public final class Tests {
     int exit = new ProcessBuilder("osmium", "cat", "-o", dir.resolve("extract.osm.pbf").toString(),
       root.resolve("src/test/fixtures/cruce.osm").toString()).inheritIO().start().waitFor();
     check("osmium cat", 0, exit);
+    check("osmium merge", 0, new ProcessBuilder("osmium", "merge", "-o", dir.resolve("surroundings.osm.pbf").toString(),
+      root.resolve("src/test/fixtures/cruce.osm").toString(), root.resolve("src/test/fixtures/alrededores.osm").toString())
+      .inheritIO().start().waitFor());
     Region.parse("cruce", "-103.36,20.66,-103.34,20.68").write(dir);
     var archives = new ArrayList<Path>();
-    for (String name : List.of("fidelity", "compact")) {
+    for (String name : List.of("fidelity", "compact", "hybrid")) {
       Path output = dir.resolve(name + ".pmtiles");
-      Generate.run(dir, root.resolve("experiments/" + name + ".yml"), output, dir.resolve("tmp"), 2);
+      Generate.run(dir, root.resolve("experiments/" + name + ".yml"), output, dir.resolve("tmp"), 2, root.resolve("background/fondo-z7.pmtiles"));
       archives.add(output);
     }
     var features = features(archives.getFirst(), 15);
@@ -205,6 +211,9 @@ public final class Tests {
     check("andén lineal", "platform", find(features, "transit", 2, 106).tags().get("kind"));
     check("edificio de estación", "train_station", find(features, "buildings", 2, 103).tags().get("kind_detail"));
     check("lugar", "pharmacy", find(features, "pois", 1, 15).tags().get("kind"));
+    check("lugar común visible desde z16", 16L, ((Number) find(features, "pois", 1, 15).tags().get("min_zoom")).longValue());
+
+    overview(archives.getFirst(), archives.getLast());
 
     // Costa de norte a sur, con el mar al oeste, y una isla en el mar.
     var sea = Ocean.build(Region.parse("x", "-103.36,20.66,-103.34,20.68").geometry(),
@@ -233,9 +242,67 @@ public final class Tests {
     check("sin simplificación en z15", 0d, fidelity.at("/zooms/15/layers/roads/simplification/max_m").asDouble());
     double grid = fidelity.at("/zooms/15/layers/roads/quantization/max_m").asDouble();
     check("cuantización bajo media diagonal de celda", true, grid > 0 && grid < 0.22);
+    var hybrid = report.at("/runs/2/evaluation");
+    check("híbrido conserva lo mismo", fidelity.path("conservation"), hybrid.path("conservation"));
+    check("híbrido íntegro", fidelity.path("integrity"), hybrid.path("integrity"));
     var compact = report.at("/runs/1/evaluation/conservation/roads");
     check("compact sí pierde vértices", true,
       compact.path("kept_vertices").asInt() < compact.path("source_vertices").asInt());
+  }
+
+  /** El perfil que se publica: z15 intacto y, más lejos, vías unidas con sólo lo que se dibuja. */
+  private static void overview(Path fidelity, Path hybrid) throws IOException {
+    var near = features(hybrid, 15);
+    check("híbrido idéntico en z15", contents(features(fidelity, 15), "earth", "water"), contents(near, "earth", "water"));
+    check("no pierde teselas en z15", true, tiles(hybrid, 15).containsAll(tiles(fidelity, 15)));
+    check("tierra en z15", true, near.stream().anyMatch(f -> f.layer().equals("earth")));
+    var far = features(hybrid, 10);
+    check("carretera y pueblo vecinos", List.of(true, true), List.of("motorway", "town").stream()
+      .map(detail -> far.stream().anyMatch(f -> detail.equals(f.tags().get("kind_detail")))).toList());
+    check("calles vecinas no", true, features(hybrid, 14).stream().noneMatch(f -> f.layer().equals("roads") &&
+      "motorway".equals(f.tags().get("kind_detail"))));
+    check("cobertura del suelo hasta z9", List.of(true, true, true, false), java.util.stream.Stream.of(6, 7, 9, 10)
+      .map(zoom -> {
+        try {
+          return features(hybrid, zoom).stream().anyMatch(f -> f.layer().equals("landcover"));
+        } catch (IOException e) {
+          throw new java.io.UncheckedIOException(e);
+        }
+      }).toList());
+    var before = features(fidelity, 14).stream().filter(f -> f.layer().equals("roads")).toList();
+    var after = features(hybrid, 14);
+    var roads = after.stream().filter(f -> f.layer().equals("roads")).toList();
+    check("une vías en z14", true, !roads.isEmpty() && roads.size() < before.size());
+    check("vías unidas sin id", true, roads.stream().allMatch(f -> f.id() == 0));
+    check("sólo atributos de dibujo", true, after.stream().noneMatch(f -> f.tags().containsKey("osm_id") ||
+      f.tags().containsKey("highway") || f.tags().containsKey("oneway")));
+    check("nombre de calle desde z14", List.of(true, false), java.util.stream.Stream.of(14, 13).map(zoom -> {
+      try {
+        return features(hybrid, zoom).stream().anyMatch(f -> "Calle Uno".equals(f.tags().get("name")));
+      } catch (IOException e) {
+        throw new java.io.UncheckedIOException(e);
+      }
+    }).toList());
+    check("los lugares empiezan en z15", List.of(false, true), List.of(after, near).stream()
+      .map(tile -> tile.stream().anyMatch(f -> f.layer().equals("pois"))).toList());
+  }
+
+  private static List<String> contents(List<VectorTile.Feature> features, String... except) {
+    return features.stream().filter(f -> !List.of(except).contains(f.layer())).map(f -> f.layer() + f.id() +
+      new java.util.TreeMap<>(f.tags()) + Arrays.toString(f.geometry().commands())).sorted().toList();
+  }
+
+  private static java.util.Set<TileCoord> tiles(Path archive, int zoom) throws IOException {
+    var result = new java.util.HashSet<TileCoord>();
+    try (var reader = ReadablePmtiles.newReadFromFile(archive); var coords = reader.getAllTileCoords()) {
+      while (coords.hasNext()) {
+        TileCoord coord = coords.next();
+        if (coord.z() == zoom) {
+          result.add(coord);
+        }
+      }
+    }
+    return result;
   }
 
   private static List<VectorTile.Feature> features(Path archive, int zoom) throws IOException {

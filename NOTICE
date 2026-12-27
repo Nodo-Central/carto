@@ -3,3 +3,8 @@ Copyright 2026 Nodo Central
 
 El código se distribuye con la licencia Apache 2.0 (LICENSE).
 Los datos derivados de OpenStreetMap se distribuyen con la ODbL 1.0 (LICENSE-DATA).
+
+background/fondo-z7.pmtiles: © Protomaps (https://protomaps.com), extraído de sus mapas. Contiene:
+- tierra, mar y lagos, de OpenStreetMap (ODbL 1.0) y Natural Earth (dominio público);
+- cobertura del suelo derivada de ESA WorldCover, CC BY 4.0:
+  © ESA WorldCover project 2020 / Contains modified Copernicus Sentinel data (2020) processed by ESA WorldCover consortium.

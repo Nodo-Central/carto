@@ -19,10 +19,17 @@ import org.nodocentral.tiler.schema.Schema;
 public final class Generate {
   private Generate() {}
 
-  /** @param clip directorio del recorte: {@code extract.osm.pbf}, {@code region.geojson} y {@code region.poly} */
-  public static void run(Path clip, Path experiment, Path output, Path tmp, int threads) throws IOException {
+  /**
+   * @param clip       directorio del recorte: {@code extract.osm.pbf}, {@code region.geojson}, {@code region.poly} y, si
+   *                   el perfil dibuja alrededores, {@code surroundings.osm.pbf}
+   * @param background PMTiles con el fondo de los zooms bajos
+   */
+  public static void run(Path clip, Path experiment, Path output, Path tmp, int threads, Path background)
+    throws IOException {
     ExperimentConfig config = ExperimentConfig.load(experiment);
-    Path pbf = clip.resolve("extract.osm.pbf");
+    Path pbf = clip.resolve(config.backdrop() == null ? "extract.osm.pbf" : "surroundings.osm.pbf");
+    Surroundings surroundings = config.backdrop() == null ? null :
+      new Surroundings(clip, pbf, background, config.backdrop(), config.maxZoom());
     var region = Json.read(clip.resolve("region.geojson")).path("properties");
     // Un archivo a medias nunca debe ocupar el lugar del anterior.
     Path partial = output.resolveSibling(output.getFileName().toString().replace(".pmtiles", ".partial.pmtiles"));
@@ -33,7 +40,7 @@ public final class Generate {
     args.put("maxzoom", "" + config.maxZoom());
     args.put("render_maxzoom", "" + config.maxZoom());
     args.put("bounds", region.path("bounds").asText());
-    if (!region.path("bbox").asBoolean()) {
+    if (surroundings == null && !region.path("bbox").asBoolean()) {
       args.put("polygon", clip.resolve("region.poly").toString());
     }
     args.put("tmpdir", tmp.toString());
@@ -43,10 +50,14 @@ public final class Generate {
 
     try (var meter = new ResourceMeter()) {
       var planetiler = Planetiler.create(Arguments.of(args))
-        .setProfile(new TilerProfile(config))
+        .setProfile(new TilerProfile(config, surroundings))
         .addOsmSource("osm", pbf);
-      Path ocean = Ocean.file(clip);
-      if (ocean != null) {
+      Path ocean = surroundings == null ? Ocean.file(clip) : surroundings.sea;
+      if (surroundings != null) {
+        planetiler.addGeoJsonSource(TilerProfile.LAND_SOURCE, surroundings.land);
+      }
+      // Planetiler no acepta un GeoJSON vacío, y una región tierra adentro no tiene mar.
+      if (ocean != null && !Json.read(ocean).path("features").isEmpty()) {
         planetiler.addGeoJsonSource(TilerProfile.OCEAN_SOURCE, ocean);
       }
       planetiler.overwriteOutput(partial).run();

@@ -1,12 +1,18 @@
 package org.nodocentral.tiler.build;
 
 import com.onthegomap.planetiler.FeatureCollector;
+import com.onthegomap.planetiler.FeatureMerge;
 import com.onthegomap.planetiler.Profile;
 import com.onthegomap.planetiler.VectorTile;
+import com.onthegomap.planetiler.geo.GeometryException;
+import com.onthegomap.planetiler.geo.GeometryType;
+import com.onthegomap.planetiler.geo.TileCoord;
 import com.onthegomap.planetiler.reader.SourceFeature;
 import com.onthegomap.planetiler.reader.osm.OsmElement;
 import com.onthegomap.planetiler.reader.osm.OsmRelationInfo;
 import com.onthegomap.planetiler.reader.osm.OsmSourceFeature;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.nodocentral.tiler.config.ExperimentConfig;
@@ -16,17 +22,21 @@ import org.nodocentral.tiler.schema.Mapped;
 import org.nodocentral.tiler.schema.Schema;
 
 /**
- * Une el esquema con Planetiler. No implementa ningún posproceso de capas: ahí es donde otros perfiles fusionan vías,
- * y aquí cada elemento OSM debe seguir siendo una sola entidad con sus vértices en orden.
+ * Une el esquema con Planetiler. En el zoom máximo cada elemento OSM es una sola entidad con sus vértices en orden:
+ * de ahí leen los algoritmos. Sólo se fusiona en los zooms que un perfil declara como {@code overview}.
  */
 public final class TilerProfile implements Profile {
   static final String OCEAN_SOURCE = "ocean";
+  static final String LAND_SOURCE = "land";
   private final ExperimentConfig config;
   private final Junctions junctions = new Junctions();
   private final boolean needsJunctions;
+  private final Surroundings surroundings;
 
-  public TilerProfile(ExperimentConfig config) {
+  /** @param surroundings los alrededores de la región, o null si el perfil no los dibuja */
+  TilerProfile(ExperimentConfig config, Surroundings surroundings) {
     this.config = config;
+    this.surroundings = surroundings;
     this.needsJunctions = config.layers().get("roads").preserveJunctions();
   }
 
@@ -63,14 +73,28 @@ public final class TilerProfile implements Profile {
       ocean(features);
       return;
     }
+    if (LAND_SOURCE.equals(source.getSource())) {
+      LayerConfig water = config.layers().get(Schema.OCEAN.layer()); // la costa debe coincidir con la del mar
+      features.polygon(Schema.EARTH)
+        .setId(VectorTile.NO_FEATURE_ID)
+        .setZoomRange(config.minZoom(), config.maxZoom())
+        .setBufferPixels(water.bufferPx())
+        .setMinPixelSizeOverrides(zoom -> water.minSizePx().at(zoom))
+        .setMinPixelSizeAtMaxZoom(water.minSizePx().at(config.maxZoom()))
+        .transformScaledGeometryByZoom(zoom -> geometry -> Simplification.apply(geometry, water, zoom, null))
+        .setAttr("kind", Schema.EARTH);
+      return;
+    }
     if (!(source instanceof OsmSourceFeature<?> osm)) {
       return;
     }
     Element element = toElement(source, osm.originalElement());
+    boolean outside = surroundings != null && surroundings.isOutside(osm.originalElement());
     for (Mapped mapped : Schema.map(element)) {
       LayerConfig layer = config.layers().get(mapped.layer());
-      if (layer.accepts(element, mapped)) {
-        emit(element, osm.originalElement(), mapped, layer, features);
+      if (layer.accepts(element, mapped) && (!outside || Schema.isContext(element, mapped))) {
+        emit(element, osm.originalElement(), mapped, layer, features,
+          outside ? Math.min(layer.maxZoom(), surroundings.settings.contextMaxZoom()) : layer.maxZoom());
       }
     }
   }
@@ -107,9 +131,10 @@ public final class TilerProfile implements Profile {
     return new Element(type, source.id(), source.tags(), source.canBeLine(), source.canBePolygon(), level);
   }
 
-  private void emit(Element element, OsmElement original, Mapped mapped, LayerConfig layer, FeatureCollector features) {
+  private void emit(Element element, OsmElement original, Mapped mapped, LayerConfig layer, FeatureCollector features,
+    int maxZoom) {
     int minZoom = layer.startZoom(mapped);
-    if (minZoom > layer.maxZoom()) {
+    if (minZoom > maxZoom) {
       return;
     }
     var feature = switch (mapped.shape()) {
@@ -120,7 +145,7 @@ public final class TilerProfile implements Profile {
     };
     feature.setId(element.tileId())
       .setMinZoom(minZoom)
-      .setMaxZoom(layer.maxZoom())
+      .setMaxZoom(maxZoom)
       .setBufferPixels(layer.bufferPx())
       .setSortKey(mapped.rank());
 
@@ -131,7 +156,10 @@ public final class TilerProfile implements Profile {
         .setMinPixelSizeAtMaxZoom(layer.minSizePx().at(config.maxZoom()));
       boolean[] pinned = layer.preserveJunctions() && mapped.shape() == Mapped.Shape.LINE &&
         original instanceof OsmElement.Way way && Schema.isNetworkWay(way.tags()) ? junctions.pinned(way.nodes()) : null;
-      feature.transformScaledGeometryByZoom(zoom -> geometry -> Simplification.apply(geometry, layer, zoom, pinned));
+      feature.transformScaledGeometryByZoom(zoom -> geometry ->
+        // Si se van a unir, se simplifican después: así desaparecen también los puntos donde OSM corta la calle.
+        mapped.shape() == Mapped.Shape.LINE && layer.mergesAt(zoom) ? geometry :
+          Simplification.apply(geometry, layer, zoom, pinned));
     } else {
       feature.setMinPixelSize(0).setMinPixelSizeAtMaxZoom(0);
     }
@@ -143,19 +171,65 @@ public final class TilerProfile implements Profile {
     });
     mapped.attrs().forEach((key, value) -> {
       if (!layer.excludedAttributes().matches(key)) {
-        feature.setAttr(key, value);
+        feature.setAttrWithMinzoom(key, value, layer.attributeZoom(key, mapped.kind()));
       }
     });
     feature.setAttr("kind", mapped.kind());
     if (mapped.kindDetail() != null) {
-      feature.setAttr("kind_detail", mapped.kindDetail());
+      feature.setAttrWithMinzoom("kind_detail", mapped.kindDetail(), layer.attributeZoom("kind_detail", mapped.kind()));
     }
     if (!layer.excludedAttributes().matches("osm_id")) {
-      feature.setAttr("osm_id", element.id());
+      feature.setAttrWithMinzoom("osm_id", element.id(), layer.attributeZoom("osm_id", mapped.kind()));
     }
     if (!layer.excludedAttributes().matches("osm_type")) {
-      feature.setAttr("osm_type", element.type().label);
+      feature.setAttrWithMinzoom("osm_type", element.type().label, layer.attributeZoom("osm_type", mapped.kind()));
     }
+  }
+
+  @Override
+  public boolean postProcessEveryTile() {
+    return surroundings != null; // el fondo depende de dónde está la tesela
+  }
+
+  @Override
+  public Map<String, List<VectorTile.Feature>> postProcessTileFeatures(TileCoord coord,
+    Map<String, List<VectorTile.Feature>> layers) throws GeometryException {
+    if (surroundings == null) {
+      return layers;
+    }
+    if (!surroundings.publishes(coord)) {
+      return Map.of();
+    }
+    var result = new HashMap<>(layers);
+    var background = surroundings.background.at(coord);
+    if (!background.isEmpty()) {
+      // El fondo guardado cubre la tesela entera; lo calculado con el PBF, sólo los alrededores de la región.
+      result.put(Schema.EARTH, background.getOrDefault(Schema.EARTH, List.of()));
+      var water = new ArrayList<>(background.getOrDefault(Schema.OCEAN.layer(), List.of()));
+      layers.getOrDefault(Schema.OCEAN.layer(), List.of()).stream()
+        .filter(f -> !Schema.OCEAN.kind().equals(f.tags().get("kind"))).forEach(water::add);
+      result.put(Schema.OCEAN.layer(), water);
+    }
+    if (coord.z() <= surroundings.settings.landcoverMaxZoom()) {
+      result.put(Schema.LANDCOVER, surroundings.background.landcover(coord));
+    }
+    result.values().removeIf(List::isEmpty);
+    return result;
+  }
+
+  @Override
+  public List<VectorTile.Feature> postProcessLayerFeatures(String name, int zoom, List<VectorTile.Feature> items) {
+    LayerConfig layer = config.layers().get(name);
+    if (layer == null || !layer.mergesAt(zoom)) {
+      return items;
+    }
+    // Los puntos no se unen y conservan su identificador.
+    var anonymous = items.stream().map(f -> f.geometry().geomType() == GeometryType.POINT ? f :
+      f.copyWithIdAndGeometry(VectorTile.NO_FEATURE_ID, f.geometry())).toList();
+    boolean simplifies = layer.methodAt(zoom) != LayerConfig.Method.NONE;
+    var lines = FeatureMerge.mergeLineStrings(anonymous, attrs -> 0d, -1, -1, simplifies,
+      simplifies ? geometry -> Simplification.merged(geometry, layer, zoom) : null);
+    return FeatureMerge.mergeMultiPolygon(lines);
   }
 
   @Override
@@ -175,7 +249,17 @@ public final class TilerProfile implements Profile {
 
   @Override
   public String attribution() {
-    return OSM_ATTRIBUTION;
+    var credits = new ArrayList<>(List.of(OSM_ATTRIBUTION));
+    if (surroundings != null) {
+      credits.add(credit("https://esa-worldcover.org", "&copy; ESA WorldCover 2020") + " (" +
+        credit("https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0") + ")");
+      credits.add(credit("https://protomaps.com", "&copy; Protomaps"));
+    }
+    return String.join(", ", credits);
+  }
+
+  private static String credit(String url, String text) {
+    return "<a href=\"" + url + "\" target=\"_blank\">" + text + "</a>";
   }
 
   @Override

@@ -1,0 +1,51 @@
+# El que se publica: z15 con el detalle íntegro de fidelity, para calcular, y zooms menores sólo para dibujar. Con todas
+# las vías sueltas, una tesela urbana de z12 traía más de 10 mil entidades.
+name: hybrid
+title: Híbrido
+description: Detalle íntegro en z15; de z14 hacia abajo, vías fusionadas con sólo lo que se dibuja.
+min_zoom: 0
+max_zoom: 15
+
+# Lo que rodea a la región. En z15 no hay nada de esto salvo tierra y mar.
+backdrop:
+  context_max_zoom: 10           # carreteras, ciudades, límites estatales y agua de los alrededores
+  landcover_max_zoom: 9          # más cerca es demasiado gruesa y ya se ven los usos de suelo de OSM
+
+defaults:
+  buffer_px: 4
+  # 1 px = 16 unidades MVT. En z15 todo vale 0: ni filtro ni simplificación.
+  min_size_px: {0: 1, 13: 0.5, 15: 0}
+  simplify:
+    method: douglas_peucker
+    tolerance_px: {0: 0.25, 11: 0.125, 15: 0}
+  tags:
+    mode: all
+    min_zoom: 15
+  overview:
+    max_zoom: 14
+    merge: false
+    attributes: [kind, kind_detail, name, "name:es", "name:en", min_zoom, population, population_rank, sort_key, capital]
+
+layers:
+  roads:
+    min_size_px: 0               # quitar un tramo corto dejaría un hueco en la calle
+    overview:
+      merge: true
+      attributes: [kind, kind_detail, is_bridge, is_tunnel, is_link, service, network, shield_text, name, "name:es", "name:en", ref]
+      # Desde dónde se rotula cada tipo. Antes de ese zoom, el nombre sólo impediría fusionar.
+      label_min_zoom: {highway: 11, major_road: 11, minor_road: 14, path: 14, other: 14, "*": 15}
+  landuse:
+    overview: {merge: true, attributes: [kind, kind_detail]}
+  water:
+    overview:
+      merge: true
+      attributes: [kind, kind_detail, name, "name:es", "name:en"]
+      label_min_zoom: {river: 13, stream: 13, canal: 13, "*": 9}
+  buildings:
+    min_zoom: 14
+    overview: {merge: true, attributes: [kind]}
+  boundaries:
+    min_size_px: 0
+    overview: {merge: true, attributes: [kind, kind_detail]}
+  road_points:
+    min_zoom: 15

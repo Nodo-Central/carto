@@ -3,6 +3,7 @@ package org.nodocentral.tiler;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import org.nodocentral.tiler.build.Background;
 import org.nodocentral.tiler.build.Boundary;
 import org.nodocentral.tiler.build.Generate;
 import org.nodocentral.tiler.build.Region;
@@ -21,7 +22,8 @@ public final class Main {
         case "boundary" -> Boundary.build(Path.of(a.get(1)), Path.of(a.get(2)), Path.of(a.get(3)), Path.of(a.get(4)));
         case "check" -> System.out.println(ExperimentConfig.load(Path.of(a.get(1))).name());
         case "generate" -> Generate.run(Path.of(a.get(1)), Path.of(a.get(2)), Path.of(a.get(3)), Path.of(a.get(4)),
-          Integer.parseInt(a.get(5)));
+          Integer.parseInt(a.get(5)), Path.of(a.get(6)));
+        case "background" -> Background.extract(Path.of(a.get(1)), Path.of(a.get(2)));
         case "report" -> Report.run(Path.of(a.get(1)), Path.of(a.get(2)), Integer.parseInt(a.get(3)),
           a.subList(4, a.size()).stream().map(Path::of).toList());
         default -> throw new IllegalArgumentException("Orden desconocida: " + a.getFirst());

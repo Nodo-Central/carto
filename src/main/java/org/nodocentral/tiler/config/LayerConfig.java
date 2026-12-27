@@ -2,6 +2,7 @@ package org.nodocentral.tiler.config;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.nodocentral.tiler.schema.Attributes;
 import org.nodocentral.tiler.schema.Element;
 import org.nodocentral.tiler.schema.Mapped;
@@ -21,11 +22,29 @@ public record LayerConfig(
   int tagsMinZoom,
   List<String> excludedKinds,
   List<TagRule> excludedTags,
-  Attributes.Matcher excludedAttributes
+  Attributes.Matcher excludedAttributes,
+  Overview overview
 ) {
 
   public enum Method {
     NONE, DOUGLAS_PEUCKER, VISVALINGAM, VISVALINGAM_WEIGHTED
+  }
+
+  /**
+   * Los zooms que sólo sirven para dibujar, hasta {@code maxZoom}: llevan nada más los atributos listados y, con
+   * {@code merge}, las líneas y polígonos de atributos iguales se unen y pierden su identificador.
+   */
+  public record Overview(int maxZoom, boolean merge, Attributes.Matcher attributes, Map<String, Integer> labelMinZoom) {
+    private static final Set<String> LABELS = Set.of("name", "name:es", "name:en", "ref");
+
+    /** Primer zoom en que un atributo normalizado acompaña a un elemento. */
+    int attributeZoom(String key, String kind) {
+      if (!attributes.matches(key)) {
+        return maxZoom + 1;
+      }
+      Integer label = LABELS.contains(key) ? labelMinZoom.getOrDefault(kind, labelMinZoom.get("*")) : null;
+      return label == null ? 0 : label;
+    }
   }
 
   /** {@code clave=valor}, o {@code clave=*} para cualquier valor. */
@@ -51,6 +70,15 @@ public record LayerConfig(
 
   public boolean keepsTag(String layer, String tag) {
     return (allTags || Attributes.isRelevant(layer, tag)) && !excludedAttributes.matches(tag);
+  }
+
+  public int attributeZoom(String key, String kind) {
+    return overview == null ? 0 : overview.attributeZoom(key, kind);
+  }
+
+  /** En estos zooms una entidad de la tesela puede reunir muchas de OSM. */
+  public boolean mergesAt(int zoom) {
+    return overview != null && overview.merge() && zoom <= overview.maxZoom();
   }
 
   public Method methodAt(int zoom) {

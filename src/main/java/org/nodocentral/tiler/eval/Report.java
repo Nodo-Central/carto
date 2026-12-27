@@ -97,6 +97,8 @@ public final class Report {
       return number(largest / 1024d, 0) + " KiB";
     });
 
+    row(out, "Tesela más pesada antes del zoom máximo", runs, r -> number(overview(r) / 1024d, 0) + " KiB");
+
     out.append("\n## Elementos y vértices en el zoom máximo\n\n")
       .append("Conservados / existentes en el PBF dentro de la región. Un vértice cuenta como conservado si la tesela ")
       .append("guarda uno en su misma celda de la rejilla. Las relaciones multipolígono no entran en estas cuentas.\n\n");
@@ -109,7 +111,8 @@ public final class Report {
     out.append("\n## Desviación geométrica de `roads`\n\n")
       .append("Metros sobre el terreno, como mediana / p99 / máximo. *Simplificación*: vértice original → geometría ")
       .append("simplificada sin redondear. *Cuantización*: vértice de la tesela → esa geometría simplificada. ")
-      .append("*Total*: en ambos sentidos entre la tesela y OSM; no es la suma de las otras dos.\n\n");
+      .append("*Total*: en ambos sentidos entre la tesela y OSM; no es la suma de las otras dos. Un guion indica que ahí las ")
+      .append("vías van fusionadas y no hay una de OSM con la cual comparar.\n\n");
     deviation(out, runs, "roads", new int[]{15, 14, 13, 12, 10, 8});
 
     out.append("\n## Desviación en el zoom máximo, por capa (total)\n\n");
@@ -140,6 +143,17 @@ public final class Report {
     out.append("\nCada perfil se generó una sola vez: el tiempo y la memoria varían entre corridas y dependen de lo ")
       .append("que haya en la caché de disco.\n");
     return out.toString();
+  }
+
+  /** La tesela más pesada de los zooms que sólo sirven para dibujar. */
+  private static long overview(JsonNode run) {
+    long largest = 0;
+    for (var zoom : run.at("/evaluation/zooms").properties()) {
+      if (Integer.parseInt(zoom.getKey()) < run.at("/evaluation/max_zoom").asInt()) {
+        largest = Math.max(largest, zoom.getValue().path("largest_tile_bytes").asLong());
+      }
+    }
+    return largest;
   }
 
   private static void deviation(StringBuilder out, List<JsonNode> runs, String layer, int[] zooms) {
